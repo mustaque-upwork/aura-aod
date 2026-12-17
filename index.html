@@ -1,0 +1,1061 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>AuraAOD - Always-On Display Clock</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter UI Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            oled: '#000000',
+            surface: '#121214',
+            surfaceElevated: '#1C1C1F',
+            accent: '#A8C7FA',
+            accentDark: '#062E6F',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * {
+      -webkit-tap-highlight-color: transparent;
+      box-sizing: border-box;
+    }
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      font-family: 'Inter', system-ui, sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #27272a;
+      border-radius: 9999px;
+    }
+    /* Range Slider Styling (Material You feel) */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      background: #27272a;
+      height: 6px;
+      border-radius: 999px;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      margin-top: -7px;
+      background-color: #A8C7FA;
+      height: 20px;
+      width: 20px;
+      border-radius: 50%;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:active {
+      transform: scale(1.2);
+    }
+    /* AOD Pure Black Smooth Burn-in Shift */
+    #aod-clock-container {
+      transition: transform 2.5s cubic-bezier(0.25, 0.1, 0.25, 1), opacity 0.4s ease;
+    }
+    /* Toggle Switch */
+    .toggle-checkbox:checked + .toggle-label {
+      background-color: #A8C7FA;
+    }
+    .toggle-checkbox:checked + .toggle-label .toggle-dot {
+      transform: translateX(20px);
+      background-color: #062E6F;
+    }
+    .gradient-text {
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.25s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center sm:p-4 md:p-6 bg-[#09090b]">
+
+  <!-- Main App Shell (Responsive Phone Frame on Desktop, Full Screen on Mobile) -->
+  <div id="app-shell" class="relative w-full h-[100dvh] sm:h-[844px] sm:max-w-[412px] sm:rounded-[40px] sm:border-[6px] sm:border-zinc-800 bg-oled shadow-2xl overflow-hidden flex flex-col">
+
+    <!-- Status Bar (Hidden in pure AOD mode) -->
+    <div id="status-bar" class="flex items-center justify-between px-6 pt-3 pb-2 text-xs font-medium text-zinc-400 bg-surface z-20 shrink-0 transition-opacity duration-300">
+      <span id="status-time">17:13</span>
+      <div class="flex items-center gap-1.5">
+        <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+        <i data-lucide="signal" class="w-3.5 h-3.5"></i>
+        <i data-lucide="battery-charging" class="w-4 h-4 text-emerald-400"></i>
+      </div>
+    </div>
+
+    <!-- Top App Bar (Hidden in pure AOD mode) -->
+    <header id="app-header" class="flex items-center justify-between px-5 py-3 bg-surface border-b border-zinc-800/70 z-20 shrink-0">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-accent/15 flex items-center justify-center text-accent">
+          <i data-lucide="clock" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-semibold tracking-tight leading-none text-white">AuraAOD</h1>
+          <p class="text-[11px] text-zinc-400 mt-0.5">OLED Clock Widget</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-open-permissions" class="p-2 rounded-full hover:bg-zinc-800 text-zinc-300 transition relative" title="Permissions Status">
+          <i data-lucide="shield-check" class="w-5 h-5"></i>
+          <span id="perm-badge-dot" class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-amber-400"></span>
+        </button>
+        <button id="btn-launch-aod" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-accent text-accentDark font-semibold text-xs hover:brightness-110 active:scale-95 transition">
+          <i data-lucide="moon" class="w-3.5 h-3.5"></i>
+          <span>AOD Mode</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Live Pure OLED Clock Stage -->
+    <div id="clock-stage" class="relative w-full flex flex-col items-center justify-center bg-oled overflow-hidden cursor-pointer select-none transition-all duration-500 h-[34%] shrink-0 border-b border-zinc-900">
+      <!-- Subtle burn-in shift wrapper -->
+      <div id="aod-clock-container" class="flex flex-col items-center justify-center text-center px-4 w-full">
+        <div id="clock-display" class="leading-none tracking-normal transition-all duration-150 whitespace-nowrap">
+          17:13
+        </div>
+        <div id="clock-sub" class="flex items-center gap-2 mt-2 text-zinc-500 text-xs font-medium tracking-widest uppercase">
+          <span id="clock-seconds" class="hidden">:00</span>
+          <span id="clock-ampm" class="hidden">PM</span>
+        </div>
+      </div>
+
+      <!-- Subtle overlay hint in preview mode -->
+      <div id="stage-hint" class="absolute bottom-2.5 right-3 flex items-center gap-1 px-2.5 py-1 rounded-full bg-zinc-900/80 text-[10px] text-zinc-400 pointer-events-none backdrop-blur-sm border border-zinc-800/80">
+        <i data-lucide="maximize-2" class="w-3 h-3"></i>
+        <span>Tap for Full AOD</span>
+      </div>
+
+      <!-- Exit AOD Floating Hint (only visible in full AOD mode) -->
+      <div id="aod-exit-hint" class="hidden absolute bottom-8 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 text-zinc-600/80 pointer-events-none transition-opacity duration-700">
+        <i data-lucide="fingerprint" class="w-6 h-6 opacity-40"></i>
+        <span class="text-[10px] tracking-widest uppercase">Tap anywhere to wake</span>
+      </div>
+    </div>
+
+    <!-- Customization Studio Panels -->
+    <main id="studio-panels" class="flex-1 overflow-y-auto bg-surface relative pb-4">
+
+      <!-- TAB 1: FONTS -->
+      <section id="tab-fonts" class="p-4 space-y-4 animate-fade-in">
+        <!-- Search Bar -->
+        <div class="relative">
+          <i data-lucide="search" class="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+          <input id="font-search" type="text" placeholder="Search 1000+ Google Fonts (e.g. Orbitron, Playfair)..." class="w-full pl-10 pr-4 py-2.5 bg-surfaceElevated border border-zinc-800 rounded-2xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-accent transition" />
+        </div>
+
+        <!-- Category Chips -->
+        <div id="font-categories" class="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+          <!-- Dynamically populated -->
+        </div>
+
+        <!-- Custom Google Font Loader -->
+        <div class="flex items-center justify-between px-3 py-2 bg-surfaceElevated/60 rounded-xl border border-zinc-800/70">
+          <div class="flex items-center gap-2">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5 text-accent"></i>
+            <span class="text-[11px] text-zinc-300">Showing <strong id="font-count" class="text-white">0</strong> curated fonts (live API)</span>
+          </div>
+          <button id="btn-load-custom-font" class="text-[11px] text-accent font-medium hover:underline">
+            + Custom Font
+          </button>
+        </div>
+
+        <!-- Font Grid -->
+        <div id="font-grid" class="grid grid-cols-2 gap-2.5">
+          <!-- Dynamically populated -->
+        </div>
+      </section>
+
+      <!-- TAB 2: STYLE & COLOR -->
+      <section id="tab-style" class="p-4 space-y-5 hidden animate-fade-in">
+        <!-- Size, Weight, Spacing -->
+        <div class="bg-surfaceElevated rounded-2xl p-4 space-y-4 border border-zinc-800/80">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+            <i data-lucide="type" class="w-3.5 h-3.5 text-accent"></i>
+            Typography Controls
+          </h3>
+
+          <!-- Font Size -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <span class="text-zinc-300">Clock Size</span>
+              <span id="val-size" class="text-accent font-mono">84px</span>
+            </div>
+            <input id="slider-size" type="range" min="36" max="150" value="84" class="w-full" />
+          </div>
+
+          <!-- Font Weight -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <span class="text-zinc-300">Font Weight</span>
+              <span id="val-weight" class="text-accent font-mono">700</span>
+            </div>
+            <input id="slider-weight" type="range" min="100" max="900" step="100" value="700" class="w-full" />
+          </div>
+
+          <!-- Letter Spacing -->
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs">
+              <span class="text-zinc-300">Letter Spacing</span>
+              <span id="val-spacing" class="text-accent font-mono">0px</span>
+            </div>
+            <input id="slider-spacing" type="range" min="-6" max="20" step="1" value="0" class="w-full" />
+          </div>
+        </div>
+
+        <!-- Color & Glow -->
+        <div class="bg-surfaceElevated rounded-2xl p-4 space-y-4 border border-zinc-800/80">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+            <i data-lucide="palette" class="w-3.5 h-3.5 text-accent"></i>
+            Color & OLED Glow
+          </h3>
+
+          <!-- Color Swatches -->
+          <div>
+            <p class="text-[11px] text-zinc-400 mb-2">OLED Solid Presets</p>
+            <div id="color-presets" class="flex flex-wrap gap-2.5">
+              <!-- Populated via JS -->
+            </div>
+          </div>
+
+          <!-- Gradient Presets -->
+          <div>
+            <p class="text-[11px] text-zinc-400 mb-2">Ambient Gradients</p>
+            <div id="gradient-presets" class="grid grid-cols-4 gap-2">
+              <!-- Populated via JS -->
+            </div>
+          </div>
+
+          <!-- Custom Hex & Native Picker -->
+          <div class="flex items-center gap-3 pt-1">
+            <input id="color-picker" type="color" value="#FFFFFF" class="w-10 h-10 rounded-xl bg-transparent border border-zinc-700 cursor-pointer p-0.5" />
+            <div class="flex-1">
+              <label class="text-[10px] text-zinc-400 block mb-0.5">Custom Hex Color</label>
+              <input id="hex-input" type="text" value="#FFFFFF" maxlength="7" class="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-accent" />
+            </div>
+          </div>
+
+          <!-- Glow Intensity -->
+          <div class="space-y-1.5 pt-1">
+            <div class="flex justify-between text-xs">
+              <span class="text-zinc-300">Neon Glow Intensity</span>
+              <span id="val-glow" class="text-accent font-mono">12px</span>
+            </div>
+            <input id="slider-glow" type="range" min="0" max="40" value="12" class="w-full" />
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SETTINGS & AOD -->
+      <section id="tab-settings" class="p-4 space-y-4 hidden animate-fade-in">
+        <div class="bg-surfaceElevated rounded-2xl p-4 space-y-4 border border-zinc-800/80">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+            <i data-lucide="sliders" class="w-3.5 h-3.5 text-accent"></i>
+            Display Behavior
+          </h3>
+
+          <!-- 24-Hour Format -->
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-sm text-white font-medium">24-Hour Format</p>
+              <p class="text-[11px] text-zinc-400">Show time as 17:13 instead of 5:13</p>
+            </div>
+            <div class="relative inline-block w-11 align-middle select-none">
+              <input type="checkbox" id="toggle-24h" class="toggle-checkbox sr-only" checked />
+              <label for="toggle-24h" class="toggle-label block overflow-hidden h-6 rounded-full bg-zinc-700 cursor-pointer transition-colors">
+                <span class="toggle-dot block w-5 h-5 rounded-full bg-white shadow transform translate-x-0.5 translate-y-0.5 transition-transform"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Show Seconds -->
+          <div class="flex items-center justify-between pt-2 border-t border-zinc-800/70">
+            <div>
+              <p class="text-sm text-white font-medium">Subtle Seconds</p>
+              <p class="text-[11px] text-zinc-400">Show small seconds below clock</p>
+            </div>
+            <div class="relative inline-block w-11 align-middle select-none">
+              <input type="checkbox" id="toggle-seconds" class="toggle-checkbox sr-only" />
+              <label for="toggle-seconds" class="toggle-label block overflow-hidden h-6 rounded-full bg-zinc-700 cursor-pointer transition-colors">
+                <span class="toggle-dot block w-5 h-5 rounded-full bg-white shadow transform translate-x-0.5 translate-y-0.5 transition-transform"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Show AM/PM -->
+          <div class="flex items-center justify-between pt-2 border-t border-zinc-800/70">
+            <div>
+              <p class="text-sm text-white font-medium">Show AM / PM</p>
+              <p class="text-[11px] text-zinc-400">Visible only in 12-hour format</p>
+            </div>
+            <div class="relative inline-block w-11 align-middle select-none">
+              <input type="checkbox" id="toggle-ampm" class="toggle-checkbox sr-only" checked />
+              <label for="toggle-ampm" class="toggle-label block overflow-hidden h-6 rounded-full bg-zinc-700 cursor-pointer transition-colors">
+                <span class="toggle-dot block w-5 h-5 rounded-full bg-white shadow transform translate-x-0.5 translate-y-0.5 transition-transform"></span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Burn-in Protection -->
+          <div class="flex items-center justify-between pt-2 border-t border-zinc-800/70">
+            <div>
+              <p class="text-sm text-white font-medium">OLED Burn-In Protection</p>
+              <p class="text-[11px] text-zinc-400">Gently shifts clock position periodically</p>
+            </div>
+            <div class="relative inline-block w-11 align-middle select-none">
+              <input type="checkbox" id="toggle-burnin" class="toggle-checkbox sr-only" checked />
+              <label for="toggle-burnin" class="toggle-label block overflow-hidden h-6 rounded-full bg-zinc-700 cursor-pointer transition-colors">
+                <span class="toggle-dot block w-5 h-5 rounded-full bg-white shadow transform translate-x-0.5 translate-y-0.5 transition-transform"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Permissions Summary Card -->
+        <div class="bg-surfaceElevated rounded-2xl p-4 border border-zinc-800/80 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-zinc-400 flex items-center gap-1.5">
+              <i data-lucide="shield-alert" class="w-3.5 h-3.5 text-amber-400"></i>
+              Android Permissions
+            </h3>
+            <span id="perm-summary-text" class="text-[11px] font-medium text-amber-400">0/4 Granted</span>
+          </div>
+          <p class="text-xs text-zinc-400 leading-relaxed">
+            AuraAOD requires overlay and battery permissions to stay visible smoothly while your Android display is off.
+          </p>
+          <button id="btn-manage-perms" class="w-full py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold transition">
+            Review & Configure Permissions
+          </button>
+        </div>
+
+        <!-- Reset Button -->
+        <button id="btn-reset" class="w-full py-2.5 rounded-xl border border-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-900 text-xs font-medium transition">
+          Reset to Default Style
+        </button>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation Bar (Material You style) -->
+    <nav id="bottom-nav" class="grid grid-cols-3 bg-surfaceElevated border-t border-zinc-800/80 px-2 py-2 shrink-0 z-20">
+      <button data-tab="tab-fonts" class="nav-btn active flex flex-col items-center gap-1 py-1 text-accent transition">
+        <div class="nav-pill px-4 py-1 rounded-full bg-accent/15">
+          <i data-lucide="type" class="w-4 h-4"></i>
+        </div>
+        <span class="text-[11px] font-medium">Fonts</span>
+      </button>
+      <button data-tab="tab-style" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-400 hover:text-zinc-200 transition">
+        <div class="nav-pill px-4 py-1 rounded-full">
+          <i data-lucide="palette" class="w-4 h-4"></i>
+        </div>
+        <span class="text-[11px] font-medium">Style</span>
+      </button>
+      <button data-tab="tab-settings" class="nav-btn flex flex-col items-center gap-1 py-1 text-zinc-400 hover:text-zinc-200 transition">
+        <div class="nav-pill px-4 py-1 rounded-full">
+          <i data-lucide="settings" class="w-4 h-4"></i>
+        </div>
+        <span class="text-[11px] font-medium">AOD Setup</span>
+      </button>
+    </nav>
+
+    <!-- Permissions Onboarding Modal -->
+    <div id="permissions-modal" class="hidden absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div class="w-full bg-surfaceElevated border border-zinc-800 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[90%] overflow-y-auto animate-fade-in">
+        <div class="flex items-start justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-9 h-9 rounded-2xl bg-accent/15 text-accent flex items-center justify-center">
+              <i data-lucide="shield-check" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 class="text-base font-semibold text-white">Required Permissions</h2>
+              <p class="text-[11px] text-zinc-400">Grant Android system access before activation</p>
+            </div>
+          </div>
+          <button id="btn-close-permissions" class="p-1.5 rounded-full text-zinc-400 hover:bg-zinc-800">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+
+        <div class="space-y-3" id="permissions-list">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div class="flex gap-2.5 pt-2">
+          <button id="btn-grant-all" class="flex-1 py-3 rounded-2xl bg-accent text-accentDark text-xs font-bold hover:brightness-110 active:scale-[0.98] transition">
+            Allow All & Activate
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Custom Google Font Input Modal -->
+    <div id="custom-font-modal" class="hidden absolute inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="w-full bg-surfaceElevated border border-zinc-800 rounded-3xl p-5 space-y-4 animate-fade-in">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-white">Load Any Google Font</h3>
+          <button id="btn-close-custom-font" class="text-zinc-400 hover:text-white">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <p class="text-xs text-zinc-400">
+          Enter any exact font name from <span class="text-accent">fonts.google.com</span> (e.g., <em>Bungee</em>, <em>Syne</em>, <em>Cinzel Decorative</em>, <em>Pacifico</em>).
+        </p>
+        <input id="custom-font-input" type="text" placeholder="e.g. Bungee Shade" class="w-full bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent" />
+        <button id="btn-apply-custom-font" class="w-full py-2.5 rounded-xl bg-accent text-accentDark text-xs font-bold hover:brightness-110 transition">
+          Load & Apply Font
+        </button>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="pointer-events-none fixed bottom-20 left-1/2 -translate-x-1/2 bg-zinc-800 text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg border border-zinc-700 opacity-0 transition-opacity duration-300 z-[60]">
+      Saved
+    </div>
+  </div>
+
+  <script>
+    // Curated Library of Distinct Google Fonts across Categories
+    const FONT_LIBRARY = [
+      // Digital / Sci-Fi
+      { name: 'Orbitron', category: 'Digital' },
+      { name: 'Share Tech Mono', category: 'Digital' },
+      { name: 'VT323', category: 'Digital' },
+      { name: 'Silkscreen', category: 'Digital' },
+      { name: 'Chakra Petch', category: 'Digital' },
+      { name: 'Audiowide', category: 'Digital' },
+      { name: 'Michroma', category: 'Digital' },
+      { name: 'Wallpoet', category: 'Digital' },
+      { name: 'Rajdhani', category: 'Digital' },
+      { name: 'Oxanium', category: 'Digital' },
+      // Minimal / Sans
+      { name: 'Inter', category: 'Minimal' },
+      { name: 'Space Grotesk', category: 'Minimal' },
+      { name: 'Plus Jakarta Sans', category: 'Minimal' },
+      { name: 'Outfit', category: 'Minimal' },
+      { name: 'Montserrat', category: 'Minimal' },
+      { name: 'Poppins', category: 'Minimal' },
+      { name: 'Raleway', category: 'Minimal' },
+      { name: 'Quicksand', category: 'Minimal' },
+      // Display / Bold
+      { name: 'Bebas Neue', category: 'Display' },
+      { name: 'Oswald', category: 'Display' },
+      { name: 'Anton', category: 'Display' },
+      { name: 'Syne', category: 'Display' },
+      { name: 'Righteous', category: 'Display' },
+      { name: 'Abril Fatface', category: 'Display' },
+      { name: 'Unbounded', category: 'Display' },
+      { name: 'Bungee', category: 'Display' },
+      // Serif / Classic
+      { name: 'Playfair Display', category: 'Serif' },
+      { name: 'Cinzel', category: 'Serif' },
+      { name: 'Cormorant Garamond', category: 'Serif' },
+      { name: 'DM Serif Display', category: 'Serif' },
+      { name: 'Bodoni Moda', category: 'Serif' },
+      { name: 'Libre Baskerville', category: 'Serif' },
+      // Mono / Code
+      { name: 'JetBrains Mono', category: 'Monospace' },
+      { name: 'Fira Code', category: 'Monospace' },
+      { name: 'IBM Plex Mono', category: 'Monospace' },
+      { name: 'Space Mono', category: 'Monospace' },
+      // Handwriting / Script
+      { name: 'Pacifico', category: 'Script' },
+      { name: 'Caveat', category: 'Script' },
+      { name: 'Dancing Script', category: 'Script' },
+      { name: 'Satisfy', category: 'Script' },
+    ];
+
+    const CATEGORIES = ['All', 'Digital', 'Minimal', 'Display', 'Serif', 'Monospace', 'Script'];
+
+    const SOLID_COLORS = [
+      '#FFFFFF', '#A8C7FA', '#6EE7B7', '#FDE68A',
+      '#FDA4AF', '#C4B5FD', '#38BDF8', '#FB923C',
+      '#EF4444', '#A3E635', '#F472B6', '#94A3B8'
+    ];
+
+    const GRADIENTS = [
+      { name: 'Aurora', css: 'linear-gradient(135deg, #6EE7B7, #3B82F6, #A855F7)' },
+      { name: 'Sunset', css: 'linear-gradient(135deg, #F59E0B, #EF4444, #EC4899)' },
+      { name: 'Cyber', css: 'linear-gradient(135deg, #06B6D4, #8B5CF6)' },
+      { name: 'Gold', css: 'linear-gradient(135deg, #FDE68A, #D97706)' },
+    ];
+
+    const PERMISSIONS = [
+      {
+        id: 'overlay',
+        title: 'Display Over Other Apps',
+        code: 'SYSTEM_ALERT_WINDOW',
+        desc: 'Allows the AOD clock to appear cleanly over your lock screen.',
+        icon: 'layers'
+      },
+      {
+        id: 'settings',
+        title: 'Modify System Settings',
+        code: 'WRITE_SETTINGS',
+        desc: 'Lowers screen brightness automatically in AOD mode to save battery.',
+        icon: 'sun-dim'
+      },
+      {
+        id: 'battery',
+        title: 'Ignore Battery Optimizations',
+        code: 'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
+        desc: 'Prevents Android from closing the clock service while idle.',
+        icon: 'battery'
+      },
+      {
+        id: 'notifications',
+        title: 'Notification Access',
+        code: 'BIND_NOTIFICATION_LISTENER_SERVICE',
+        desc: 'Optional wake trigger when new notifications arrive.',
+        icon: 'bell'
+      }
+    ];
+
+    const DEFAULT_STATE = {
+      font: 'Orbitron',
+      size: 84,
+      weight: 700,
+      spacing: 0,
+      color: '#FFFFFF',
+      gradient: null,
+      glow: 12,
+      is24h: true,
+      showSeconds: false,
+      showAmPm: true,
+      burnIn: true,
+      permissions: {
+        overlay: false,
+        settings: false,
+        battery: false,
+        notifications: false
+      }
+    };
+
+    let state = { ...DEFAULT_STATE };
+    let loadedFonts = new Set(['Inter']);
+    let currentCategory = 'All';
+    let isFullAod = false;
+    let burnInInterval = null;
+
+    // Load saved state
+    function loadState() {
+      try {
+        const saved = localStorage.getItem('aura_aod_state');
+        if (saved) {
+          state = { ...DEFAULT_STATE, ...JSON.parse(saved) };
+          if (!state.permissions) state.permissions = { ...DEFAULT_STATE.permissions };
+        }
+      } catch (e) {
+        console.warn('Could not load state', e);
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem('aura_aod_state', JSON.stringify(state));
+      } catch (e) {
+        console.warn('Could not save state', e);
+      }
+    }
+
+    // Dynamically load Google Font
+    function loadGoogleFont(fontName) {
+      if (!fontName || loadedFonts.has(fontName)) return;
+      const encoded = encodeURIComponent(fontName).replace(/%20/g, '+');
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = `https://fonts.googleapis.com/css2?family=${encoded}:wght@100;300;400;500;600;700;800;900&display=swap`;
+      link.onerror = () => {
+        // Fallback single weight request for display fonts that only have 400
+        const fallback = document.createElement('link');
+        fallback.rel = 'stylesheet';
+        fallback.href = `https://fonts.googleapis.com/css2?family=${encoded}&display=swap`;
+        document.head.appendChild(fallback);
+      };
+      document.head.appendChild(link);
+      loadedFonts.add(fontName);
+    }
+
+    // Show subtle toast
+    let toastTimer;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('opacity-0'), 1800);
+    }
+
+    // Update live clock time
+    function updateClockTime() {
+      const now = new Date();
+      let h = now.getHours();
+      const m = String(now.getMinutes()).padStart(2, '0');
+      const s = String(now.getSeconds()).padStart(2, '0');
+      const ampm = h >= 12 ? 'PM' : 'AM';
+
+      // Status bar clock
+      document.getElementById('status-time').textContent = `${String(h).padStart(2, '0')}:${m}`;
+
+      if (!state.is24h) {
+        h = h % 12 || 12;
+      } else {
+        h = String(h).padStart(2, '0');
+      }
+
+      document.getElementById('clock-display').textContent = `${h}:${m}`;
+      document.getElementById('clock-seconds').textContent = `:${s}`;
+      document.getElementById('clock-ampm').textContent = ampm;
+
+      document.getElementById('clock-seconds').classList.toggle('hidden', !state.showSeconds);
+      document.getElementById('clock-ampm').classList.toggle('hidden', state.is24h || !state.showAmPm);
+    }
+
+    // Apply visual styles to clock display
+    function applyClockStyles() {
+      loadGoogleFont(state.font);
+      const clock = document.getElementById('clock-display');
+      clock.style.fontFamily = `'${state.font}', sans-serif`;
+      clock.style.fontSize = isFullAod ? `${state.size}px` : `${Math.min(state.size, 96)}px`;
+      clock.style.fontWeight = state.weight;
+      clock.style.letterSpacing = `${state.spacing}px`;
+
+      if (state.gradient) {
+        clock.style.background = state.gradient;
+        clock.classList.add('gradient-text');
+        clock.style.color = 'transparent';
+        clock.style.textShadow = 'none';
+        clock.style.filter = state.glow > 0 ? `drop-shadow(0 0 ${state.glow / 2}px rgba(255,255,255,0.28))` : 'none';
+      } else {
+        clock.style.background = 'none';
+        clock.classList.remove('gradient-text');
+        clock.style.color = state.color;
+        clock.style.filter = 'none';
+        clock.style.textShadow = state.glow > 0 ? `0 0 ${state.glow}px ${state.color}88` : 'none';
+      }
+
+      // Update UI controls
+      document.getElementById('slider-size').value = state.size;
+      document.getElementById('val-size').textContent = `${state.size}px`;
+      document.getElementById('slider-weight').value = state.weight;
+      document.getElementById('val-weight').textContent = state.weight;
+      document.getElementById('slider-spacing').value = state.spacing;
+      document.getElementById('val-spacing').textContent = `${state.spacing}px`;
+      document.getElementById('slider-glow').value = state.glow;
+      document.getElementById('val-glow').textContent = `${state.glow}px`;
+      document.getElementById('color-picker').value = state.color;
+      document.getElementById('hex-input').value = state.color;
+
+      document.getElementById('toggle-24h').checked = state.is24h;
+      document.getElementById('toggle-seconds').checked = state.showSeconds;
+      document.getElementById('toggle-ampm').checked = state.showAmPm;
+      document.getElementById('toggle-burnin').checked = state.burnIn;
+
+      updateClockTime();
+      updatePermissionUI();
+    }
+
+    // Burn-in shift effect
+    function startBurnInProtection() {
+      stopBurnInProtection();
+      if (!state.burnIn || !isFullAod) {
+        document.getElementById('aod-clock-container').style.transform = 'translate(0px, 0px)';
+        return;
+      }
+      const shift = () => {
+        const dx = Math.floor(Math.random() * 24) - 12;
+        const dy = Math.floor(Math.random() * 36) - 18;
+        document.getElementById('aod-clock-container').style.transform = `translate(${dx}px, ${dy}px)`;
+      };
+      shift();
+      burnInInterval = setInterval(shift, 12000);
+    }
+
+    function stopBurnInProtection() {
+      if (burnInInterval) clearInterval(burnInInterval);
+      burnInInterval = null;
+    }
+
+    // Toggle Full Screen AOD Mode
+    function setAodMode(active) {
+      isFullAod = active;
+      const stage = document.getElementById('clock-stage');
+      const header = document.getElementById('app-header');
+      const statusBar = document.getElementById('status-bar');
+      const panels = document.getElementById('studio-panels');
+      const nav = document.getElementById('bottom-nav');
+      const stageHint = document.getElementById('stage-hint');
+      const exitHint = document.getElementById('aod-exit-hint');
+
+      if (active) {
+        header.classList.add('hidden');
+        statusBar.classList.add('hidden');
+        panels.classList.add('hidden');
+        nav.classList.add('hidden');
+        stageHint.classList.add('hidden');
+        exitHint.classList.remove('hidden');
+        stage.classList.remove('h-[34%]', 'border-b', 'border-zinc-900');
+        stage.classList.add('h-full');
+        startBurnInProtection();
+      } else {
+        header.classList.remove('hidden');
+        statusBar.classList.remove('hidden');
+        panels.classList.remove('hidden');
+        nav.classList.remove('hidden');
+        stageHint.classList.remove('hidden');
+        exitHint.classList.add('hidden');
+        stage.classList.add('h-[34%]', 'border-b', 'border-zinc-900');
+        stage.classList.remove('h-full');
+        stopBurnInProtection();
+        document.getElementById('aod-clock-container').style.transform = 'translate(0px, 0px)';
+      }
+      applyClockStyles();
+    }
+
+    // Render Category Chips
+    function renderCategories() {
+      const container = document.getElementById('font-categories');
+      container.innerHTML = '';
+      CATEGORIES.forEach(cat => {
+        const btn = document.createElement('button');
+        const active = cat === currentCategory;
+        btn.className = `px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition ${
+          active ? 'bg-accent text-accentDark' : 'bg-surfaceElevated text-zinc-400 border border-zinc-800 hover:text-white'
+        }`;
+        btn.textContent = cat;
+        btn.onclick = () => {
+          currentCategory = cat;
+          renderCategories();
+          renderFontGrid();
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    // Render Font Cards
+    function renderFontGrid() {
+      const query = document.getElementById('font-search').value.trim().toLowerCase();
+      const grid = document.getElementById('font-grid');
+      grid.innerHTML = '';
+
+      const filtered = FONT_LIBRARY.filter(f => {
+        const matchCat = currentCategory === 'All' || f.category === currentCategory;
+        const matchQuery = f.name.toLowerCase().includes(query) || f.category.toLowerCase().includes(query);
+        return matchCat && matchQuery;
+      });
+
+      document.getElementById('font-count').textContent = filtered.length;
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `<div class="col-span-2 text-center py-8 text-xs text-zinc-500">No preset matches. Use <strong>+ Custom Font</strong> above to load any Google Font.</div>`;
+        return;
+      }
+
+      filtered.forEach(f => {
+        loadGoogleFont(f.name);
+        const card = document.createElement('button');
+        const isSelected = state.font === f.name;
+        card.className = `p-3 rounded-2xl border text-left transition flex flex-col justify-between gap-2 ${
+          isSelected
+            ? 'bg-accent/10 border-accent shadow-sm'
+            : 'bg-surfaceElevated border-zinc-800/80 hover:border-zinc-600'
+        }`;
+        card.innerHTML = `
+          <div class="text-2xl text-white leading-none truncate w-full" style="font-family: '${f.name}', sans-serif;">17:13</div>
+          <div class="flex items-center justify-between w-full">
+            <span class="text-[11px] font-medium ${isSelected ? 'text-accent' : 'text-zinc-300'} truncate">${f.name}</span>
+            <span class="text-[9px] uppercase tracking-wider text-zinc-500">${f.category}</span>
+          </div>
+        `;
+        card.onclick = () => {
+          state.font = f.name;
+          saveState();
+          applyClockStyles();
+          renderFontGrid();
+          showToast(`Font: ${f.name}`);
+        };
+        grid.appendChild(card);
+      });
+    }
+
+    // Render Color & Gradient Presets
+    function renderColorPresets() {
+      const solidEl = document.getElementById('color-presets');
+      solidEl.innerHTML = '';
+      SOLID_COLORS.forEach(c => {
+        const dot = document.createElement('button');
+        const active = !state.gradient && state.color.toUpperCase() === c.toUpperCase();
+        dot.className = `w-8 h-8 rounded-full transition transform active:scale-90 ${active ? 'ring-2 ring-accent ring-offset-2 ring-offset-surfaceElevated' : 'border border-zinc-700'}`;
+        dot.style.backgroundColor = c;
+        dot.onclick = () => {
+          state.color = c;
+          state.gradient = null;
+          saveState();
+          applyClockStyles();
+          renderColorPresets();
+        };
+        solidEl.appendChild(dot);
+      });
+
+      const gradEl = document.getElementById('gradient-presets');
+      gradEl.innerHTML = '';
+      GRADIENTS.forEach(g => {
+        const btn = document.createElement('button');
+        const active = state.gradient === g.css;
+        btn.className = `h-10 rounded-xl text-[10px] font-bold text-black/80 transition ${active ? 'ring-2 ring-accent ring-offset-2 ring-offset-surfaceElevated' : ''}`;
+        btn.style.background = g.css;
+        btn.textContent = g.name;
+        btn.onclick = () => {
+          state.gradient = g.css;
+          saveState();
+          applyClockStyles();
+          renderColorPresets();
+        };
+        gradEl.appendChild(btn);
+      });
+    }
+
+    // Render Permissions List
+    function renderPermissions() {
+      const list = document.getElementById('permissions-list');
+      list.innerHTML = '';
+      PERMISSIONS.forEach(p => {
+        const granted = !!state.permissions[p.id];
+        const row = document.createElement('div');
+        row.className = 'p-3.5 rounded-2xl bg-zinc-900/80 border border-zinc-800 flex items-start justify-between gap-3';
+        row.innerHTML = `
+          <div class="flex items-start gap-2.5">
+            <div class="w-8 h-8 rounded-xl ${granted ? 'bg-emerald-500/15 text-emerald-400' : 'bg-zinc-800 text-zinc-400'} flex items-center justify-center shrink-0 mt-0.5">
+              <i data-lucide="${p.icon}" class="w-4 h-4"></i>
+            </div>
+            <div>
+              <p class="text-xs font-semibold text-white">${p.title}</p>
+              <p class="text-[9px] font-mono text-zinc-500 mt-0.5">${p.code}</p>
+              <p class="text-[11px] text-zinc-400 mt-1 leading-snug">${p.desc}</p>
+            </div>
+          </div>
+          <div class="relative inline-block w-11 shrink-0 mt-1">
+            <input type="checkbox" id="perm-${p.id}" class="toggle-checkbox sr-only" ${granted ? 'checked' : ''} />
+            <label for="perm-${p.id}" class="toggle-label block overflow-hidden h-6 rounded-full bg-zinc-700 cursor-pointer transition-colors">
+              <span class="toggle-dot block w-5 h-5 rounded-full bg-white shadow transform translate-x-0.5 translate-y-0.5 transition-transform"></span>
+            </label>
+          </div>
+        `;
+        list.appendChild(row);
+
+        row.querySelector(`#perm-${p.id}`).addEventListener('change', (e) => {
+          state.permissions[p.id] = e.target.checked;
+          saveState();
+          updatePermissionUI();
+          renderPermissions();
+        });
+      });
+      lucide.createIcons();
+    }
+
+    function updatePermissionUI() {
+      const count = Object.values(state.permissions).filter(Boolean).length;
+      const summary = document.getElementById('perm-summary-text');
+      const dot = document.getElementById('perm-badge-dot');
+      summary.textContent = `${count}/4 Granted`;
+      if (count === 4) {
+        summary.className = 'text-[11px] font-medium text-emerald-400';
+        dot.classList.add('hidden');
+      } else {
+        summary.className = 'text-[11px] font-medium text-amber-400';
+        dot.classList.remove('hidden');
+      }
+    }
+
+    // Bind Events
+    function initEvents() {
+      // Clock stage tap toggles AOD
+      document.getElementById('clock-stage').addEventListener('click', () => setAodMode(!isFullAod));
+      document.getElementById('btn-launch-aod').addEventListener('click', () => {
+        setAodMode(true);
+        showToast('AOD Mode Active');
+      });
+
+      // Bottom navigation
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.tab;
+          document.querySelectorAll('#studio-panels > section').forEach(sec => sec.classList.add('hidden'));
+          document.getElementById(target).classList.remove('hidden');
+
+          document.querySelectorAll('.nav-btn').forEach(b => {
+            b.classList.remove('text-accent');
+            b.classList.add('text-zinc-400');
+            b.querySelector('.nav-pill').classList.remove('bg-accent/15');
+          });
+          btn.classList.add('text-accent');
+          btn.classList.remove('text-zinc-400');
+          btn.querySelector('.nav-pill').classList.add('bg-accent/15');
+        });
+      });
+
+      // Font search
+      document.getElementById('font-search').addEventListener('input', renderFontGrid);
+
+      // Sliders
+      document.getElementById('slider-size').addEventListener('input', (e) => {
+        state.size = Number(e.target.value);
+        applyClockStyles();
+        saveState();
+      });
+      document.getElementById('slider-weight').addEventListener('input', (e) => {
+        state.weight = Number(e.target.value);
+        applyClockStyles();
+        saveState();
+      });
+      document.getElementById('slider-spacing').addEventListener('input', (e) => {
+        state.spacing = Number(e.target.value);
+        applyClockStyles();
+        saveState();
+      });
+      document.getElementById('slider-glow').addEventListener('input', (e) => {
+        state.glow = Number(e.target.value);
+        applyClockStyles();
+        saveState();
+      });
+
+      // Color Picker & Hex
+      document.getElementById('color-picker').addEventListener('input', (e) => {
+        state.color = e.target.value.toUpperCase();
+        state.gradient = null;
+        applyClockStyles();
+        renderColorPresets();
+        saveState();
+      });
+      document.getElementById('hex-input').addEventListener('input', (e) => {
+        const val = e.target.value;
+        if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
+          state.color = val.toUpperCase();
+          state.gradient = null;
+          applyClockStyles();
+          renderColorPresets();
+          saveState();
+        }
+      });
+
+      // Toggles
+      document.getElementById('toggle-24h').addEventListener('change', (e) => {
+        state.is24h = e.target.checked;
+        applyClockStyles();
+        saveState();
+      });
+      document.getElementById('toggle-seconds').addEventListener('change', (e) => {
+        state.showSeconds = e.target.checked;
+        applyClockStyles();
+        saveState();
+      });
+      document.getElementById('toggle-ampm').addEventListener('change', (e) => {
+        state.showAmPm = e.target.checked;
+        applyClockStyles();
+        saveState();
+      });
+      document.getElementById('toggle-burnin').addEventListener('change', (e) => {
+        state.burnIn = e.target.checked;
+        saveState();
+        showToast(state.burnIn ? 'Burn-in protection enabled' : 'Burn-in protection disabled');
+      });
+
+      // Permissions Modal
+      const permModal = document.getElementById('permissions-modal');
+      const openPerm = () => {
+        renderPermissions();
+        permModal.classList.remove('hidden');
+      };
+      document.getElementById('btn-open-permissions').addEventListener('click', openPerm);
+      document.getElementById('btn-manage-perms').addEventListener('click', openPerm);
+      document.getElementById('btn-close-permissions').addEventListener('click', () => permModal.classList.add('hidden'));
+      document.getElementById('btn-grant-all').addEventListener('click', () => {
+        PERMISSIONS.forEach(p => state.permissions[p.id] = true);
+        saveState();
+        updatePermissionUI();
+        renderPermissions();
+        permModal.classList.add('hidden');
+        showToast('All permissions granted');
+      });
+
+      // Custom Google Font Modal
+      const cfModal = document.getElementById('custom-font-modal');
+      document.getElementById('btn-load-custom-font').addEventListener('click', () => cfModal.classList.remove('hidden'));
+      document.getElementById('btn-close-custom-font').addEventListener('click', () => cfModal.classList.add('hidden'));
+      document.getElementById('btn-apply-custom-font').addEventListener('click', () => {
+        const name = document.getElementById('custom-font-input').value.trim();
+        if (!name) return;
+        if (!FONT_LIBRARY.some(f => f.name.toLowerCase() === name.toLowerCase())) {
+          FONT_LIBRARY.unshift({ name, category: 'Display' });
+        }
+        state.font = name;
+        saveState();
+        applyClockStyles();
+        renderFontGrid();
+        cfModal.classList.add('hidden');
+        document.getElementById('custom-font-input').value = '';
+        showToast(`Loaded "${name}"`);
+      });
+
+      // Reset
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        state = { ...DEFAULT_STATE, permissions: { ...state.permissions } };
+        saveState();
+        applyClockStyles();
+        renderColorPresets();
+        renderFontGrid();
+        showToast('Reset to defaults');
+      });
+    }
+
+    // Boot App
+    window.addEventListener('DOMContentLoaded', () => {
+      loadState();
+      lucide.createIcons();
+      renderCategories();
+      renderFontGrid();
+      renderColorPresets();
+      applyClockStyles();
+      initEvents();
+      setInterval(updateClockTime, 1000);
+    });
+  </script>
+</body>
+</html>
